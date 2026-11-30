@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>雲端服飾資料庫檢索系統 | Clothing Store Dashboard</title>
+    <title>雲端服飾資料庫檢索與購物系統 | Clothing Store</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
@@ -16,19 +16,28 @@
 </head>
 <body class="text-slate-800">
 
+    <!-- 頂部導覽列（含購物車按鈕） -->
     <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
             <div class="flex items-center gap-3">
-                <span class="bg-indigo-600 text-white p-2 rounded-lg font-bold text-sm">TiDB API</span>
-                <h1 class="text-xl font-bold tracking-tight text-slate-900">服飾商品資料庫查詢與管理系統</h1>
+                <span class="bg-indigo-600 text-white px-2.5 py-1.5 rounded-lg font-bold text-xs">TiDB Store</span>
+                <h1 class="text-lg sm:text-xl font-bold tracking-tight text-slate-900">服飾商品資料庫與線上購物系統</h1>
             </div>
-            <div class="text-xs text-slate-500 hidden sm:block">
-                資料庫：clothing_store · 總計 <span id="totalCountBadge" class="font-bold text-indigo-600">60</span> 件商品
+            <div class="flex items-center gap-4">
+                <span class="text-xs text-slate-500 hidden md:inline">
+                    資料庫：clothing_store · 共 <span id="totalCountBadge" class="font-bold text-indigo-600">60</span> 件
+                </span>
+                <!-- 購物車按鈕 -->
+                <button onclick="toggleCart(true)" class="relative flex items-center gap-2 bg-slate-900 hover:bg-indigo-600 text-white px-4 py-2 rounded-xl text-sm font-medium transition shadow-sm">
+                    <span>🛒 購物車</span>
+                    <span id="cartBadge" class="bg-rose-500 text-white text-xs font-bold px-2 py-0.5 rounded-full">0</span>
+                </button>
             </div>
         </div>
     </header>
 
     <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+        <!-- 數據儀表板區塊 -->
         <section class="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div class="lg:col-span-1 grid grid-cols-2 gap-4">
                 <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-center">
@@ -56,6 +65,7 @@
             </div>
         </section>
 
+        <!-- 搜尋與類別篩選控制列 -->
         <section class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div class="flex flex-col md:flex-row gap-4 justify-between">
                 <div class="relative flex-1">
@@ -80,6 +90,7 @@
             </div>
         </section>
 
+        <!-- 商品卡片網格區 -->
         <section>
             <div class="flex justify-between items-center mb-4">
                 <h2 class="text-lg font-bold text-slate-800">商品型錄清單</h2>
@@ -89,9 +100,61 @@
         </section>
     </main>
 
+    <!-- 側邊滑出式購物車抽屜 -->
+    <div id="cartOverlay" onclick="toggleCart(false)" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-40 hidden"></div>
+    <aside id="cartDrawer" class="fixed top-0 right-0 h-full w-full max-w-md bg-white shadow-2xl z-50 transform translate-x-full transition-transform duration-300 flex flex-col">
+        <div class="p-5 border-b border-slate-200 flex items-center justify-between">
+            <h2 class="text-lg font-bold text-slate-900">🛒 我的購物車</h2>
+            <button onclick="toggleCart(false)" class="text-slate-400 hover:text-slate-700 text-xl font-bold px-2">✕</button>
+        </div>
+        <div id="cartItemsContainer" class="flex-1 overflow-y-auto p-5 space-y-4">
+            <!-- 購物車明細由 JS 渲染 -->
+        </div>
+        <div class="p-5 border-t border-slate-200 bg-slate-50 space-y-4">
+            <div class="flex justify-between items-center text-sm text-slate-600">
+                <span>選購商品總件數</span>
+                <span id="cartTotalQty" class="font-bold text-slate-900">0 件</span>
+            </div>
+            <div class="flex justify-between items-center text-lg font-bold text-slate-900">
+                <span>訂單總金額</span>
+                <span id="cartTotalAmount" class="text-indigo-600">NT$ 0</span>
+            </div>
+            <button onclick="checkoutOrder()" class="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-sm transition">
+                確認送出訂單（模擬結帳）
+            </button>
+        </div>
+    </aside>
+
+    <!-- 加入購物車提示 Toast -->
+    <div id="toastMsg" class="fixed bottom-6 right-6 bg-slate-900 text-white text-sm px-4 py-3 rounded-xl shadow-lg opacity-0 pointer-events-none transition-opacity duration-300 z-50"></div>
+
     <script>
         let allProducts = [];
         let currentCategory = 'ALL';
+        let cart = JSON.parse(localStorage.getItem('clothing_cart') || '[]');
+
+        // 圖片路徑自動容錯：依序嘗試 clothes/product-001.jpg -> product-001.jpg -> .JPG -> .png
+        function handleImgError(img, sku) {
+            const num = String(parseInt(sku.replace(/\D/g, ''), 10)).padStart(3, '0');
+            const candidates = [
+                `clothes/product-${num}.jpg`,
+                `product-${num}.jpg`,
+                `clothes/product-${num}.JPG`,
+                `product-${num}.JPG`,
+                `clothes/product-${num}.png`,
+                `product-${num}.png`,
+                `clothes/${sku}.jpg`,
+                `${sku}.jpg`
+            ];
+            let step = parseInt(img.dataset.step || '0', 10);
+            if (step < candidates.length) {
+                img.dataset.step = step + 1;
+                img.src = candidates[step];
+            } else {
+                img.onerror = null;
+                img.src = 'https://placehold.co/400x500/e2e8f0/475569?text=' + sku;
+            }
+        }
 
         async function fetchProducts() {
             try {
@@ -99,6 +162,7 @@
                 allProducts = await res.json();
                 updateDashboard(allProducts);
                 renderProducts();
+                renderCart();
             } catch (err) {
                 console.error("API 讀取失敗:", err);
                 document.getElementById('productGrid').innerHTML = `<p class="col-span-full text-center text-red-500 py-10">無法載入 products.json，請確認檔案已上傳至 GitHub 倉庫根目錄。</p>`;
@@ -161,7 +225,7 @@
             grid.innerHTML = filtered.map(item => `
                 <article class="product-card bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-md transition flex flex-col">
                     <div class="card-img-wrap relative bg-slate-100">
-                        <img src="${item.image_url}" alt="${item.product_name}" loading="lazy" class="w-full h-full object-cover">
+                        <img src="${item.image_url}" onerror="handleImgError(this, '${item.sku}')" alt="${item.product_name}" loading="lazy" class="w-full h-full object-cover">
                         <span class="absolute top-2.5 left-2.5 bg-slate-900/75 backdrop-blur-sm text-white text-xs px-2.5 py-1 rounded-full font-medium">
                             ${item.category}
                         </span>
@@ -178,15 +242,130 @@
                                 <span class="px-2 py-0.5 bg-slate-100 rounded">尺寸 ${item.size}</span>
                             </div>
                         </div>
-                        <div class="pt-2 border-t border-slate-100 flex items-center justify-between">
-                            <span class="text-base font-bold text-indigo-600">NT$ ${item.price.toLocaleString()}</span>
-                            <span class="text-xs ${item.stock < 10 ? 'text-rose-600 font-bold' : 'text-slate-400'}">
-                                庫存 ${item.stock}
-                            </span>
+                        <div class="space-y-2.5 pt-2 border-t border-slate-100">
+                            <div class="flex items-center justify-between">
+                                <span class="text-base font-bold text-indigo-600">NT$ ${item.price.toLocaleString()}</span>
+                                <span class="text-xs ${item.stock < 10 ? 'text-rose-600 font-bold' : 'text-slate-400'}">
+                                    庫存 ${item.stock}
+                                </span>
+                            </div>
+                            <button onclick="addToCart('${item.sku}')" ${item.stock <= 0 ? 'disabled' : ''} 
+                                class="w-full py-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1 ${item.stock > 0 ? 'bg-indigo-50 text-indigo-700 hover:bg-indigo-600 hover:text-white' : 'bg-slate-100 text-slate-400 cursor-not-allowed'}">
+                                + 加入購物車
+                            </button>
                         </div>
                     </div>
                 </article>
             `).join('');
+        }
+
+        function addToCart(sku) {
+            const product = allProducts.find(p => p.sku === sku);
+            if (!product) return;
+
+            const existing = cart.find(c => c.sku === sku);
+            if (existing) {
+                if (existing.qty >= product.stock) {
+                    showToast(`⚠️ 已達「${product.product_name}」最大庫存上限（${product.stock} 件）`);
+                    return;
+                }
+                existing.qty += 1;
+            } else {
+                cart.push({
+                    sku: product.sku,
+                    product_name: product.product_name,
+                    price: product.price,
+                    color: product.color,
+                    size: product.size,
+                    image_url: product.image_url,
+                    max_stock: product.stock,
+                    qty: 1
+                });
+            }
+            saveCart();
+            showToast(`✅ 已將「${product.product_name}」加入購物車`);
+        }
+
+        function updateCartQty(sku, delta) {
+            const idx = cart.findIndex(c => c.sku === sku);
+            if (idx === -1) return;
+            const nextQty = cart[idx].qty + delta;
+            if (nextQty <= 0) {
+                cart.splice(idx, 1);
+            } else if (nextQty > cart[idx].max_stock) {
+                showToast(`⚠️ 庫存僅剩 ${cart[idx].max_stock} 件`);
+                return;
+            } else {
+                cart[idx].qty = nextQty;
+            }
+            saveCart();
+        }
+
+        function saveCart() {
+            localStorage.setItem('clothing_cart', JSON.stringify(cart));
+            renderCart();
+        }
+
+        function renderCart() {
+            const totalQty = cart.reduce((sum, item) => sum + item.qty, 0);
+            const totalAmount = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
+            document.getElementById('cartBadge').textContent = totalQty;
+            document.getElementById('cartTotalQty').textContent = `${totalQty} 件`;
+            document.getElementById('cartTotalAmount').textContent = `NT$ ${totalAmount.toLocaleString()}`;
+
+            const container = document.getElementById('cartItemsContainer');
+            if (cart.length === 0) {
+                container.innerHTML = `<div class="text-center text-slate-400 py-16 text-sm">購物車目前是空的，快去挑選喜歡的服飾吧！</div>`;
+                return;
+            }
+
+            container.innerHTML = cart.map(item => `
+                <div class="flex gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200 items-center">
+                    <img src="${item.image_url}" onerror="handleImgError(this, '${item.sku}')" class="w-16 h-20 object-cover rounded-lg bg-slate-200 shrink-0">
+                    <div class="flex-1 min-w-0">
+                        <p class="text-xs font-mono text-slate-400">${item.sku}</p>
+                        <h4 class="font-bold text-sm text-slate-900 truncate">${item.product_name}</h4>
+                        <p class="text-xs text-slate-500">${item.color} / ${item.size}</p>
+                        <p class="text-sm font-bold text-indigo-600 mt-1">NT$ ${(item.price * item.qty).toLocaleString()}</p>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <button onclick="updateCartQty('${item.sku}', -1)" class="w-7 h-7 rounded-lg bg-white border border-slate-300 text-slate-700 font-bold hover:bg-slate-100">-</button>
+                        <span class="w-6 text-center text-sm font-bold">${item.qty}</span>
+                        <button onclick="updateCartQty('${item.sku}', 1)" class="w-7 h-7 rounded-lg bg-white border border-slate-300 text-slate-700 font-bold hover:bg-slate-100">+</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function toggleCart(open) {
+            const drawer = document.getElementById('cartDrawer');
+            const overlay = document.getElementById('cartOverlay');
+            if (open) {
+                overlay.classList.remove('hidden');
+                drawer.classList.remove('translate-x-full');
+            } else {
+                overlay.classList.add('hidden');
+                drawer.classList.add('translate-x-full');
+            }
+        }
+
+        function checkoutOrder() {
+            if (cart.length === 0) {
+                showToast('⚠️ 購物車內沒有商品');
+                return;
+            }
+            const totalAmount = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
+            alert(`🎉 訂單已模擬送出！\n\n選購品項：${cart.length} 款\n總金額：NT$ ${totalAmount.toLocaleString()}\n\n（實際架構下將寫入 TiDB 的 orders 與 order_items 資料表並扣減庫存）`);
+            cart = [];
+            saveCart();
+            toggleCart(false);
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toastMsg');
+            toast.textContent = msg;
+            toast.classList.remove('opacity-0');
+            setTimeout(() => toast.classList.add('opacity-0'), 2200);
         }
 
         document.getElementById('searchInput').addEventListener('input', renderProducts);
